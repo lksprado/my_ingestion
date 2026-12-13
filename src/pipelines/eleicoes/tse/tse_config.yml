@@ -7,6 +7,9 @@
 # arquivos de cada entidade. Os nomes e pastas mudam por época, por isso a lista é
 # por ano. Glob que não casa nenhum arquivo derruba o transform.
 db_schema: "raw_tse"
+# O landing só é alimentado à mão no lake local: em dev carrega direto no analytics_dev
+# (models_target), onde o dbt de dev lê. Em prod é o mesmo banco.
+db_target: models
 
 environments:
   dev:
