@@ -38,6 +38,7 @@ e no Postgres (`raw_<fonte>.<entidade>` no banco do ambiente). Quem agenda é o
 | legislativo | [`_params`](src/pipelines/legislativo/_params/README.md) | Scripts auxiliares: CSV de deputados atuais e seeds do Senado | parâmetros e seeds do dbt |
 | livros | [`brasilapi`](src/pipelines/livros/brasilapi/README.md) | Dados dos catálogos brasileiros (BrasilAPI ISBN) para os livros da seed `seed_biblioteca` | `raw_brasilapi` |
 | livros | [`google_books`](src/pipelines/livros/google_books/README.md) | Dados da Google Books para os livros da seed `seed_biblioteca` | `raw_google_books` |
+| livros | [`openlibrary`](src/pipelines/livros/openlibrary/README.md) | Dados da Open Library para os livros da seed `seed_biblioteca` | `raw_openlibrary` |
 | livros | [`vide_editorial`](src/pipelines/livros/vide_editorial/README.md) | Scraping de livros e promoções da Vide Editorial | `raw_vide_editora` |
 | preços | [`atacadao`](src/pipelines/precos/atacadao/README.md) | Preços de uma cesta de produtos, para uma inflação pessoal | seed do dbt (exceção: CLI própria, sem banco) |
 

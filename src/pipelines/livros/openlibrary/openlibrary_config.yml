@@ -1,0 +1,33 @@
+# Fonte: Open Library Books API (/api/books?bibkeys=ISBN:<isbn>&jscmd=data), sem chave.
+# Só busca por ISBN.
+# Os livros vêm da seed do dbt (options.seed_table, lida de settings.models_target:
+# analytics_dev em dev); linha sem ISBN válido (0/vazio) fica de fora. O landing
+# acumula um JSON por ISBN ({slug} = ISBN normalizado, resolvido pelo pipeline): o
+# extract só consulta o que não tem JSON. ISBN não encontrado (HTTP 200 com {}) não grava e
+# fica pendente. O extract grava options.chaves_file com os ISBNs da seed atual, e o
+# transform só lê os JSONs deles.
+db_schema: "raw_openlibrary"
+
+environments:
+  dev:
+    base_raw: "${LAKE_ROOT}/raw/openlibrary"
+    base_bronze: "${LAKE_ROOT}/bronze/openlibrary"
+    base_parameters: "${LAKE_ROOT}/raw/openlibrary/parameters"
+  prod:
+    base_raw: "/usr/local/airflow/mylake/raw/openlibrary"
+    base_bronze: "/usr/local/airflow/mylake/bronze/openlibrary"
+    base_parameters: "/usr/local/airflow/mylake/raw/openlibrary/parameters"
+
+sources:
+  livros:
+    base_url: "https://openlibrary.org/api/books"
+    subpath: "livros"
+    landing_file: "{slug}.json"
+    bronze_file: "openlibrary_livros.csv"
+    db_table: "livros"
+    options:
+      seed_table: "seeds.seed_biblioteca"   # schema.tabela com os livros
+      seed_column: "livros"                 # coluna do título
+      author_column: "autor"                # coluna do autor
+      isbn_column: "isbn"                   # ISBN-10 ou ISBN-13; 0/vazio = fica de fora
+      chaves_file: "chaves_seed.csv"        # ISBNs da seed atual (em base_parameters)
