@@ -233,7 +233,9 @@ for schema in "$@"; do
                 echo "  $schema.$tabela: completa ($motivo)"
                 continue
             fi
-            origem_dump -s -t "$schema.$tabela" --no-owner | destino -q -1 >/dev/null
+            # pg_dump >= 17 emite SET transaction_timeout, que servidor < 17 recusa.
+            origem_dump -s -t "$schema.$tabela" --no-owner |
+                grep -v '^SET transaction_timeout' | destino -q -1 >/dev/null
         else
             # Coluna que a origem ganhou depois (ADD COLUMN da carga, quando o
             # bronze traz coluna nova) ainda não existe no destino: sem ela o

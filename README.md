@@ -25,6 +25,7 @@ e no Postgres (`raw_<fonte>.<entidade>` no banco do ambiente). Quem agenda é o
 | Domínio | Fonte | O que traz | Destino |
 | --- | --- | --- | --- |
 | clima | [`openweather`](src/pipelines/clima/openweather/README.md) | Resumo meteorológico diário de um ponto | `raw_openweather` |
+| eleições | [`tse`](src/pipelines/eleicoes/tse/README.md) | Receitas de campanha das prestações de contas do TSE (2002 em diante) | `raw_tse` |
 | energia | [`solar`](src/pipelines/energia/solar/README.md) | Produção do sistema solar de casa (portal APsystems, via Selenium) | `raw_apsystem` |
 | esportes | [`nhl`](src/pipelines/esportes/nhl/README.md) | Estatísticas da NHL, JSON bruto em colunas `JSONB` | `raw_nhl` |
 | finanças | [`investimentos`](src/pipelines/financas/investimentos/README.md) | Posições da B3 (Excel), Avenue (PDF) e planilhas Google | `raw_b3`, `raw_avenue`, `raw_google_sheets` |
