@@ -1,6 +1,8 @@
 import pandas as pd
+import pytest
 
 from core.text import (
+    normalizar_isbn,
     normalize_string,
     sanitize_columns,
     sanitize_values,
@@ -53,3 +55,22 @@ def test_strip_newlines_str_and_mixed_object_columns():
     assert out["t"].tolist()[2:] == ["c", "d e"]
     assert out["misto"].tolist() == ["x y", {"k": "v\n"}, None, 1]
     assert df["t"].iloc[0] == "a\nb"  # não altera o original
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [
+        ("9788525049612", "9788525049612"),
+        (" 978-85-250-4961-2 ", "9788525049612"),
+        ("8501014869", "8501014869"),
+        ("85-7326-120-x", "857326120X"),
+        ("0", None),
+        ("", None),
+        (None, None),
+        ("123", None),
+        ("97885250496", None),
+        ("X501014869", None),
+    ],
+)
+def test_normalizar_isbn(valor, esperado):
+    assert normalizar_isbn(valor) == esperado

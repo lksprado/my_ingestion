@@ -7,6 +7,16 @@ from collections.abc import Sequence
 import pandas as pd
 from unidecode import unidecode
 
+# ISBN-10 (último dígito pode ser X) ou ISBN-13, já sem hífens/espaços.
+ISBN_RE = re.compile(r"\d{9}[\dX]|\d{13}")
+
+
+def normalizar_isbn(valor: str | None) -> str | None:
+    """ISBN sem hífens/espaços e em maiúsculas; ``None`` se vazio, ``0`` (sem
+    ISBN) ou fora do formato ISBN-10/ISBN-13."""
+    isbn = re.sub(r"[\s-]", "", str(valor or "")).upper()
+    return isbn if ISBN_RE.fullmatch(isbn) else None
+
 
 def normalize_string(s: str) -> str:
     """ASCII-fold + lowercase + colapsa espaços/hifens/underscores em ``_``."""

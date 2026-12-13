@@ -24,6 +24,7 @@ from core import (
     PipelineConfig,
     PostgresClient,
     ensure_some_success,
+    normalizar_isbn,
     normalize_string,
     read_ids,
     run_source,
@@ -46,10 +47,6 @@ LIMIAR_AUTOR = 85
 TERMOS_EXCLUIDOS = {"resumo", "analise", "box", "sammlung"}
 
 
-# ISBN-10 (último dígito pode ser X) ou ISBN-13, já sem hífens/espaços.
-ISBN_RE = re.compile(r"\d{9}[\dX]|\d{13}")
-
-
 class BuscaError(Exception):
     """Requisição falhou (o HttpClient devolveu ``None``)."""
 
@@ -64,13 +61,6 @@ class Resultado:
 def slug(texto: str) -> str:
     """Texto -> trecho de nome de arquivo (``"O Hobbit: Lá"`` -> ``o_hobbit_la``)."""
     return re.sub(r"[^a-z0-9]+", "_", normalize_string(texto)).strip("_")
-
-
-def normalizar_isbn(valor: str | None) -> str | None:
-    """ISBN da seed sem hífens/espaços; ``None`` se vazio, ``0`` (livro sem ISBN
-    na seed) ou fora do formato ISBN-10/ISBN-13."""
-    isbn = re.sub(r"[\s-]", "", str(valor or "")).upper()
-    return isbn if ISBN_RE.fullmatch(isbn) else None
 
 
 def chave(titulo: str, autor: str | None, isbn: str | None = None) -> str:

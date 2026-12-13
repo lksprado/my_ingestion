@@ -31,7 +31,12 @@ from core.io import (
 from core.jsonb import JsonbLoader
 from core.logging import setup_logger
 from core.parsers.json import flatten_children
-from core.text import normalize_string, sanitize_columns, sanitize_values
+from core.text import (
+    normalizar_isbn,
+    normalize_string,
+    sanitize_columns,
+    sanitize_values,
+)
 
 __all__ = [
     "write_manifest",
@@ -56,6 +61,7 @@ __all__ = [
     "load_yaml",
     "mark_no_data",
     "missing_dates_from_landing",
+    "normalizar_isbn",
     "normalize_string",
     "pending_ids",
     "read_ids",
