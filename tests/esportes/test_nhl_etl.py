@@ -8,6 +8,7 @@ from core import PipelineConfig
 from pipelines.esportes.nhl import nhl_etl
 
 PARAMS = {
+    nhl_etl.params_agenda: ["team_id", "season_id"],
     nhl_etl.params_jogos: ["game_id"],
     nhl_etl.params_times: ["team_id", "season_id", "game_type_id"],
     nhl_etl.params_jogadores: ["player_id"],
@@ -47,16 +48,80 @@ def fake_pg(monkeypatch):
     return FakePg
 
 
-@pytest.mark.parametrize("fn,columns", PARAMS.items())
+SQL_PARAMS = {
+    fn: cols for fn, cols in PARAMS.items() if fn is not nhl_etl.params_agenda
+}
+
+
+@pytest.mark.parametrize("fn,columns", SQL_PARAMS.items())
 def test_params_devolvem_as_colunas_da_url(fake_pg, fn, columns):
     rows = fn(_cfg_raw())
     assert list(rows[0]) == columns
 
 
+class FakeHttpTimes:
+    """``HttpClient`` que devolve os times de ``team/summary`` por temporada."""
+
+    respostas: dict = {}
+    pedidos: list = []
+
+    def __init__(self, *a, **k): ...
+
+    def get_json(self, url, params=None):
+        season = int(params["cayenneExp"].removeprefix("seasonId="))
+        FakeHttpTimes.pedidos.append(season)
+        return FakeHttpTimes.respostas.get(season)
+
+
+def _fake_agenda(monkeypatch, respostas, temporadas=(20262027, 20252026)):
+    def query(sql, columns):
+        if "triCode" in sql:
+            return [
+                {"nhl_team_id": 10, "team_id": "TOR"},
+                {"nhl_team_id": 8, "team_id": "MTL"},
+                {"nhl_team_id": 70, "team_id": "TBD"},
+            ]
+        assert "LIMIT 2" in sql
+        return [{"season_id": t} for t in temporadas]
+
+    FakeHttpTimes.respostas = respostas
+    FakeHttpTimes.pedidos = []
+    monkeypatch.setattr(nhl_etl, "_query", query)
+    monkeypatch.setattr(nhl_etl, "HttpClient", FakeHttpTimes)
+
+
+def _times(*ids):
+    return {"data": [{"teamId": i} for i in ids]}
+
+
+def test_params_agenda_traduz_id_para_sigla_nas_duas_temporadas(monkeypatch):
+    _fake_agenda(monkeypatch, {20262027: _times(10, 8, 70), 20252026: _times(10)})
+    assert nhl_etl.params_agenda(_cfg_raw()) == [
+        {"team_id": "MTL", "season_id": 20262027},
+        {"team_id": "TOR", "season_id": 20262027},
+        {"team_id": "TOR", "season_id": 20252026},
+    ]
+
+
+def test_params_agenda_pula_time_sem_sigla_e_temporada_sem_resposta(monkeypatch):
+    _fake_agenda(monkeypatch, {20262027: _times(10, 99)})  # 20252026 -> None
+    assert nhl_etl.params_agenda(_cfg_raw()) == [
+        {"team_id": "TOR", "season_id": 20262027}
+    ]
+
+
+def test_params_agenda_aceita_season_id_para_backfill(monkeypatch):
+    _fake_agenda(monkeypatch, {19901991: _times(8)})
+    cfg = _cfg_raw()
+    cfg.options["season_id"] = "19901991"
+    assert nhl_etl.params_agenda(cfg) == [{"team_id": "MTL", "season_id": 19901991}]
+    assert FakeHttpTimes.pedidos == [19901991]
+
+
 def test_params_consultam_o_schema_e_a_tabela_da_carga(fake_pg):
     nhl_etl.params_jogos(_cfg_raw())
     sql = fake_pg.sql
-    assert "raw_nhl.nhl_raw_all_games_summary" in sql
+    assert "raw_nhl.nhl_raw_all_games_schedule" in sql
     assert "raw_nhl.nhl_ingestion_control" in sql
     assert "table_name = 'nhl_raw_all_games_details'" in sql
     # nenhuma referência a objeto do dbt
@@ -220,7 +285,7 @@ def test_etls_match_yaml_options():
 @pytest.mark.integration
 @pytest.mark.parametrize("fn,columns", PARAMS.items())
 def test_params_rodam_no_postgres(fn, columns):
-    """As quatro consultas são SQL válido contra a raw do ambiente."""
+    """As consultas são SQL válido contra a raw do ambiente."""
     cfg = PipelineConfig.from_yaml(
         nhl_etl.CONFIG_FILE, "games_details", criar_dirs=False
     )
