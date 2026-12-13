@@ -24,8 +24,9 @@ o default): cada tabela é função do landing.
 1. **extract** (`extract`) — `core.missing_dates_from_landing` lista os dias sem
    JSON no landing até ontem (ou hoje, após as 20h): os buracos dos últimos
    `options.lookback_days` (30) dias e tudo depois do último dia baixado. Grava
-   `missing_dates.csv`; depois faz login com Selenium (`setup_driver`/`login`/`navigate_to_report`), navega até o relatório e requisita o
-   JSON de cada data com o `HttpClient` usando os cookies da sessão.
+   `missing_dates.csv`; depois faz login com Selenium (`setup_driver`/`login`) e
+   requisita o JSON de cada data com o `HttpClient` usando os cookies da sessão
+   (o endpoint não exige abrir o relatório antes).
 2. **transform** (`load_landing` + `daily_summary`/`hourly`) — concatena os JSONs (data extraída do nome do
    arquivo) e produz o agregado diário ou o horário; `core.write_bronze` grava o CSV
    com `,`.

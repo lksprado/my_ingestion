@@ -18,7 +18,7 @@ from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as ec
-from selenium.webdriver.support.ui import Select, WebDriverWait
+from selenium.webdriver.support.ui import WebDriverWait
 
 from core import (
     Etl,
@@ -81,29 +81,6 @@ def login(driver: webdriver.Chrome, url: str, username: str, password: str) -> N
     logger.info("Login realizado com sucesso")
 
 
-def navigate_to_report(driver: webdriver.Chrome) -> None:
-    logger.info("Navegando até relatório")
-    wait = WebDriverWait(driver, 30)
-    for element_id in ("report_head", "systemDataCustomer", "ecuData"):
-        el = wait.until(ec.presence_of_element_located((By.ID, element_id)))
-        driver.execute_script("arguments[0].click();", el)
-    # O portal passou a abrir a aba ECU Data num iframe próprio (tab_iframe_<n>,
-    # identificado pelo src); o configuration_body ficou só no layout antigo.
-    wait.until(
-        ec.frame_to_be_available_and_switch_to_it(
-            (
-                By.CSS_SELECTOR,
-                "iframe[src*='intoSysAndECULevel'], iframe#configuration_body",
-            )
-        )
-    )
-    Select(
-        wait.until(ec.presence_of_element_located((By.ID, "chart")))
-    ).select_by_value("2")
-    driver.switch_to.default_content()
-    logger.info("Relatório configurado")
-
-
 def session_headers(driver: webdriver.Chrome) -> tuple[dict, str]:
     """``(headers com Cookie, userId)`` da sessão logada, para as chamadas AJAX."""
     cookies = driver.get_cookies()
@@ -134,7 +111,8 @@ def extract(cfg: PipelineConfig) -> None:
             conf.user,
             conf.password,
         )
-        navigate_to_report(driver)
+        # O endpoint AJAX responde só com os cookies do login; não precisa abrir
+        # o relatório ECU Data antes.
         headers, user_id = session_headers(driver)
         http = HttpClient(logger, retries=3, backoff_factor=1.0, timeout=30)
         falhas = 0
