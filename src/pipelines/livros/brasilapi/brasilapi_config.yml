@@ -1,0 +1,32 @@
+# Fonte: BrasilAPI ISBN (/api/isbn/v1/<isbn>), sem chave. Só busca por ISBN.
+# Os livros vêm da seed do dbt (options.seed_table, lida de settings.models_target:
+# analytics_dev em dev); linha sem ISBN válido (0/vazio) fica de fora. O landing
+# acumula um JSON por ISBN ({slug} = ISBN normalizado, resolvido pelo pipeline): o
+# extract só consulta o que não tem JSON. ISBN não encontrado (HTTP 400) não grava e
+# fica pendente. O extract grava options.chaves_file com os ISBNs da seed atual, e o
+# transform só lê os JSONs deles.
+db_schema: "raw_brasilapi"
+
+environments:
+  dev:
+    base_raw: "${LAKE_ROOT}/raw/brasilapi"
+    base_bronze: "${LAKE_ROOT}/bronze/brasilapi"
+    base_parameters: "${LAKE_ROOT}/raw/brasilapi/parameters"
+  prod:
+    base_raw: "/usr/local/airflow/mylake/raw/brasilapi"
+    base_bronze: "/usr/local/airflow/mylake/bronze/brasilapi"
+    base_parameters: "/usr/local/airflow/mylake/raw/brasilapi/parameters"
+
+sources:
+  livros:
+    base_url: "https://brasilapi.com.br/api/isbn/v1"
+    subpath: "livros"
+    landing_file: "{slug}.json"
+    bronze_file: "brasilapi_livros.csv"
+    db_table: "livros"
+    options:
+      seed_table: "seeds.seed_biblioteca"   # schema.tabela com os livros
+      seed_column: "livros"                 # coluna do título
+      author_column: "autor"                # coluna do autor
+      isbn_column: "isbn"                   # ISBN-10 ou ISBN-13; 0/vazio = fica de fora
+      chaves_file: "chaves_seed.csv"        # ISBNs da seed atual (em base_parameters)

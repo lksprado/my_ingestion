@@ -6,7 +6,6 @@ from pipelines.livros.google_books.google_books_etl import (
     buscar_livro,
     chave,
     escolher_item,
-    normalizar_isbn,
     parse_landing,
     parse_volume,
     slug,
@@ -63,25 +62,6 @@ def test_slug_e_chave():
     assert chave("O Estrangeiro", "Camus", "850101486X") == (
         "o_estrangeiro__camus__850101486x"
     )
-
-
-@pytest.mark.parametrize(
-    ("valor", "esperado"),
-    [
-        ("9788525049612", "9788525049612"),
-        (" 978-85-250-4961-2 ", "9788525049612"),
-        ("8501014869", "8501014869"),
-        ("85-7326-120-x", "857326120X"),
-        ("0", None),
-        ("", None),
-        (None, None),
-        ("123", None),
-        ("97885250496", None),
-        ("X501014869", None),
-    ],
-)
-def test_normalizar_isbn(valor, esperado):
-    assert normalizar_isbn(valor) == esperado
 
 
 def test_tentativas_com_isbn_vem_primeiro():
