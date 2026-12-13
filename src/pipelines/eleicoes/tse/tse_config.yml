@@ -1,0 +1,69 @@
+# Receitas das prestações de contas eleitorais do TSE (2002 em diante).
+#
+# O landing já existe no lake (extraído dos zips do TSE por _scripts/extrair.py, na
+# raiz do landing); não há base_url, então o extract é no-op.
+#
+# options.arquivos (da fonte): lista explícita de globs, relativos ao landing, dos
+# arquivos de cada entidade. Os nomes e pastas mudam por época, por isso a lista é
+# por ano. Glob que não casa nenhum arquivo derruba o transform.
+db_schema: "raw_tse"
+
+environments:
+  dev:
+    base_raw: "${LAKE_ROOT}/raw/demodados/tse/contas_eleitorais"
+    base_bronze: "${LAKE_ROOT}/bronze/demodados/tse"
+  prod:
+    base_raw: "/usr/local/airflow/mylake/raw/demodados/tse/contas_eleitorais"
+    base_bronze: "/usr/local/airflow/mylake/bronze/demodados/tse"
+
+sources:
+  receitas_candidatos:
+    bronze_file: "tse_receitas_candidatos.csv"
+    db_table: "receitas_candidatos"
+    options:
+      arquivos:
+        - "prestacao_contas/ano=2002/conjunto=prestacao_contas/**/Candidato/Receita/ReceitaCandidato.csv"
+        - "prestacao_contas/ano=2004/conjunto=prestacao_contas/**/Candidato/Receita/ReceitaCandidato.csv"
+        - "prestacao_contas/ano=2006/conjunto=prestacao_contas/**/Candidato/Receita/ReceitaCandidato.csv"
+        - "prestacao_contas/ano=2008/conjunto=prestacao_contas/**/receitas_candidatos_2008_brasil.csv"
+        - "prestacao_contas/ano=2010/conjunto=prestacao_contas/candidato/*/ReceitasCandidatos.txt"
+        - "prestacao_contas/ano=2012/conjunto=final/receitas_candidatos_2012_brasil.txt"
+        - "prestacao_contas/ano=2014/conjunto=final/receitas_candidatos_2014_brasil.txt"
+        - "prestacao_contas/ano=2014/conjunto=final_sup/receitas_candidatos_prestacao_contas_final_2014_sup.txt"
+        - "prestacao_contas/ano=2016/conjunto=final/receitas_candidatos_prestacao_contas_final_2016_brasil.txt"
+        - "prestacao_contas/ano=2016/conjunto=final_sup/receitas_candidatos_prestacao_contas_final_sup_2016.txt"
+        - "prestacao_contas/ano=*/conjunto=candidatos/receitas_candidatos_[0-9][0-9][0-9][0-9]_BRASIL.csv"
+
+  receitas_comites:
+    bronze_file: "tse_receitas_comites.csv"
+    db_table: "receitas_comites"
+    options:
+      arquivos:
+        - "prestacao_contas/ano=2002/conjunto=prestacao_contas/**/Comit*/Receita/ReceitaComit*.csv"
+        - "prestacao_contas/ano=2004/conjunto=prestacao_contas/**/Comit*/Receita/ReceitaComit*.csv"
+        - "prestacao_contas/ano=2006/conjunto=prestacao_contas/**/Comit*/Receita/ReceitaComit*.csv"
+        - "prestacao_contas/ano=2008/conjunto=prestacao_contas/**/receitas_comites_2008_brasil.csv"
+        - "prestacao_contas/ano=2010/conjunto=prestacao_contas/comite/*/ReceitasComites.txt"
+        - "prestacao_contas/ano=2012/conjunto=final/receitas_comites_2012_brasil.txt"
+        - "prestacao_contas/ano=2014/conjunto=final/receitas_comites_2014_brasil.txt"
+
+  receitas_partidos:
+    bronze_file: "tse_receitas_partidos.csv"
+    db_table: "receitas_partidos"
+    options:
+      arquivos:
+        - "prestacao_contas/ano=2010/conjunto=prestacao_contas/partido/*/ReceitasPartidos.txt"
+        - "prestacao_contas/ano=2012/conjunto=final/receitas_partidos_2012_brasil.txt"
+        - "prestacao_contas/ano=2014/conjunto=final/receitas_partidos_2014_brasil.txt"
+        - "prestacao_contas/ano=2014/conjunto=final_sup/receitas_partidos_prestacao_contas_final_2014_sup.txt"
+        - "prestacao_contas/ano=2016/conjunto=final/receitas_partidos_prestacao_contas_final_2016_brasil.txt"
+        - "prestacao_contas/ano=2016/conjunto=final_sup/receitas_partidos_prestacao_contas_final_sup_2016.txt"
+        - "prestacao_contas/ano=*/conjunto=orgaos_partidarios/receitas_orgaos_partidarios_[0-9][0-9][0-9][0-9]_BRASIL.csv"
+
+  receitas_doador_originario:
+    bronze_file: "tse_receitas_doador_originario.csv"
+    db_table: "receitas_doador_originario"
+    options:
+      arquivos:
+        - "prestacao_contas/ano=*/conjunto=candidatos/receitas_candidatos_doador_originario_*_BRASIL.csv"
+        - "prestacao_contas/ano=*/conjunto=orgaos_partidarios/receitas_orgaos_partidarios_doador_originario_*_BRASIL.csv"
