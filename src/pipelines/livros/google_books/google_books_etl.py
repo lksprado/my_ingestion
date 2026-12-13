@@ -1,8 +1,9 @@
 """ETL da Google Books -> ``raw_google_books.livros``.
 
-extract: pares (título, autor) de ``options.seed_table`` (seed do dbt, lida de
-``settings.models_target``) sem JSON no landing -> busca em cascata com
-conferência de autor -> um JSON por par. Grava também a lista de chaves da
+extract: trios (título, autor, ISBN) de ``options.seed_table`` (seed do dbt, lida
+de ``settings.models_target``) sem JSON no landing -> busca pelo ISBN e, sem
+resultado, em cascata por título/autor, sempre com conferência de autor -> um
+JSON por livro. Grava também a lista de chaves da
 seed atual em ``options.chaves_file``. transform: só os JSONs dessas chaves ->
 uma linha por livro. load: full refresh (``write: truncate``).
 """
@@ -45,13 +46,17 @@ LIMIAR_AUTOR = 85
 TERMOS_EXCLUIDOS = {"resumo", "analise", "box", "sammlung"}
 
 
+# ISBN-10 (último dígito pode ser X) ou ISBN-13, já sem hífens/espaços.
+ISBN_RE = re.compile(r"\d{9}[\dX]|\d{13}")
+
+
 class BuscaError(Exception):
     """Requisição falhou (o HttpClient devolveu ``None``)."""
 
 
 @dataclass
 class Resultado:
-    busca: str  # tentativa que aceitou: autor | sobrenome | titulo
+    busca: str  # tentativa que aceitou: isbn | autor | sobrenome | titulo
     resposta: dict
     indice: int  # item aceito em resposta["items"]
 
@@ -61,9 +66,18 @@ def slug(texto: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", normalize_string(texto)).strip("_")
 
 
-def chave(titulo: str, autor: str | None) -> str:
-    """Chave do landing: mudar título ou autor na seed força nova busca."""
-    return f"{slug(titulo)}__{slug(autor or '')}"
+def normalizar_isbn(valor: str | None) -> str | None:
+    """ISBN da seed sem hífens/espaços; ``None`` se vazio, ``0`` (livro sem ISBN
+    na seed) ou fora do formato ISBN-10/ISBN-13."""
+    isbn = re.sub(r"[\s-]", "", str(valor or "")).upper()
+    return isbn if ISBN_RE.fullmatch(isbn) else None
+
+
+def chave(titulo: str, autor: str | None, isbn: str | None = None) -> str:
+    """Chave do landing: mudar título, autor ou ISBN na seed força nova busca.
+    Sem ISBN, fica ``titulo__autor``."""
+    base = f"{slug(titulo)}__{slug(autor or '')}"
+    return f"{base}__{isbn.lower()}" if isbn else base
 
 
 def autores_seed(autor: str | None) -> list[str]:
@@ -88,20 +102,27 @@ def autor_confere(autor: str | None, autores_resposta: list[str] | None) -> bool
     )
 
 
-def tentativas(titulo: str, autor: str | None) -> list[tuple[str, str]]:
+def tentativas(
+    titulo: str, autor: str | None, isbn: str | None = None
+) -> list[tuple[str, str]]:
     """Consultas em ordem, da mais restrita para a mais solta: ``(busca, q)``.
+
+    Com ISBN, ``isbn:<isbn>`` vem primeiro (a API aceita ISBN-10 e ISBN-13, mas
+    nem todo ISBN está no catálogo: aí segue a busca por título/autor).
 
     Desde out/2026 a API devolve vazio para consulta só de operadores
     (``intitle:"x"``, ``inauthor:y``) e para ``inauthor:"Nome Completo"``: o
     título vai como termo livre e o autor só pelo sobrenome, sem aspas.
     ``escolher_item`` confere o autor de qualquer forma.
     """
+    por_isbn = [("isbn", f"isbn:{isbn}")] if isbn else []
     q_titulo = f'"{titulo}"'
     autores = autores_seed(autor)
     if not autores:
-        return [("titulo", q_titulo)]
+        return [*por_isbn, ("titulo", q_titulo)]
     q_autor = f"inauthor:{sobrenome(autores[0])}"
     return [
+        *por_isbn,
         ("autor", f"{q_titulo} {q_autor}"),
         ("sobrenome", f"{titulo} {q_autor}"),
         ("titulo", q_titulo),
@@ -151,14 +172,16 @@ def buscar_livro(
     titulo: str,
     autor: str | None,
     api_key: str | None = None,
+    isbn: str | None = None,
 ) -> Resultado | None:
     """Busca em cascata; ``None`` se nenhum item conferiu. Erro HTTP levanta.
 
-    Para na primeira tentativa com item em português; item aceito em outro
-    idioma só é usado se nenhuma tentativa achar um em português.
+    Item aceito pelo ISBN é a edição exata: usado em qualquer idioma. Nas
+    demais, para na primeira tentativa com item em português; item aceito em
+    outro idioma só é usado se nenhuma tentativa achar um em português.
     """
     fallback = None
-    for busca, q in tentativas(titulo, autor):
+    for busca, q in tentativas(titulo, autor, isbn):
         # A chave vai na query string: não logue a URL; o HttpClient mascara
         # o key= nos logs de erro.
         data = http.get_json(
@@ -176,7 +199,7 @@ def buscar_livro(
         if indice is None:
             continue
         resultado = Resultado(busca, data, indice)
-        if em_portugues(data["items"][indice]):
+        if busca == "isbn" or em_portugues(data["items"][indice]):
             return resultado
         fallback = fallback or resultado
     return fallback
@@ -223,21 +246,26 @@ def parse_landing(content: dict) -> pd.DataFrame:
     )
 
 
-def read_livros(cfg: PipelineConfig) -> list[tuple[str, str | None]]:
-    """Pares (título, autor) distintos da seed, sem título vazio."""
+Livro = tuple[str, str | None, str | None]  # (título, autor, ISBN)
+
+
+def read_livros(cfg: PipelineConfig) -> list[Livro]:
+    """Trios (título, autor, ISBN) distintos da seed, sem título vazio."""
     opts = cfg.options
     db = PostgresClient(settings.models_target, log=logger)
     df = db.read_sql(
         f'SELECT "{opts["seed_column"]}" AS titulo, '
-        f'"{opts["author_column"]}" AS autor FROM {opts["seed_table"]}'
+        f'"{opts["author_column"]}" AS autor, '
+        f'"{opts["isbn_column"]}" AS isbn FROM {opts["seed_table"]}'
     )
-    pares = []
-    for titulo, autor in df.itertuples(index=False):
+    livros = []
+    for titulo, autor, isbn in df.itertuples(index=False):
         titulo = str(titulo).strip() if pd.notna(titulo) else ""
         autor = str(autor).strip() if pd.notna(autor) else ""
         if titulo:
-            pares.append((titulo, autor or None))
-    return list(dict.fromkeys(pares))
+            isbn = normalizar_isbn(isbn) if pd.notna(isbn) else None
+            livros.append((titulo, autor or None, isbn))
+    return list(dict.fromkeys(livros))
 
 
 def _landing_path(cfg: PipelineConfig, key: str) -> Path:
@@ -246,11 +274,11 @@ def _landing_path(cfg: PipelineConfig, key: str) -> Path:
 
 def extract(cfg: PipelineConfig) -> None:
     livros = read_livros(cfg)
-    chaves = pd.DataFrame({"chave": [chave(t, a) for t, a in livros]})
+    chaves = pd.DataFrame({"chave": [chave(*livro) for livro in livros]})
     write_csv(chaves, cfg.parameter_dir, cfg.options["chaves_file"], sep=",")
 
     pendentes = [
-        (t, a) for t, a in livros if not _landing_path(cfg, chave(t, a)).exists()
+        livro for livro in livros if not _landing_path(cfg, chave(*livro)).exists()
     ]
     if not pendentes:
         logger.info("Nenhum livro novo na seed.")
@@ -259,10 +287,12 @@ def extract(cfg: PipelineConfig) -> None:
 
     http = HttpClient(logger, retries=3, backoff_factor=1.0, timeout=15)
     falhas = sem_resultado = 0
-    for titulo, autor in pendentes:
-        logger.info(f"GET volumes {titulo!r} / {autor!r}")
+    for titulo, autor, isbn in pendentes:
+        logger.info(f"GET volumes {titulo!r} / {autor!r} / {isbn!r}")
         try:
-            resultado = buscar_livro(http, cfg.url_base, titulo, autor, conf.api_key)
+            resultado = buscar_livro(
+                http, cfg.url_base, titulo, autor, conf.api_key, isbn
+            )
         except BuscaError:
             falhas += 1
             continue
@@ -280,12 +310,13 @@ def extract(cfg: PipelineConfig) -> None:
             {
                 "titulo": titulo,
                 "autor": autor,
+                "isbn": isbn,
                 "busca": resultado.busca,
                 "indice": resultado.indice,
                 "resposta": resultado.resposta,
             },
             cfg.landing_dir,
-            cfg.landing_file.format(slug=chave(titulo, autor)),
+            cfg.landing_file.format(slug=chave(titulo, autor, isbn)),
         )
     if sem_resultado:
         logger.warning(f"{sem_resultado} livro(s) sem resultado, ficam pendentes.")
@@ -294,7 +325,7 @@ def extract(cfg: PipelineConfig) -> None:
     # mudança na API (out/2026: consultas só com intitle: passaram a voltar
     # vazias), não grafia da seed.
     if sem_resultado == len(pendentes) and not any(
-        _landing_path(cfg, chave(t, a)).exists() for t, a in livros
+        _landing_path(cfg, chave(*livro)).exists() for livro in livros
     ):
         raise RuntimeError(
             f"Nenhum dos {len(pendentes)} livro(s) teve resultado e o landing está "

@@ -6,9 +6,11 @@ from pipelines.livros.google_books.google_books_etl import (
     buscar_livro,
     chave,
     escolher_item,
+    normalizar_isbn,
     parse_landing,
     parse_volume,
     slug,
+    tentativas,
 )
 
 
@@ -57,6 +59,82 @@ def test_slug_e_chave():
     assert slug("O Hobbit: Lá e de Volta!") == "o_hobbit_la_e_de_volta"
     assert chave("Antifrágil", "Nassim N. Taleb") == "antifragil__nassim_n_taleb"
     assert chave("Antifrágil", None) == "antifragil__"
+    assert chave("Antifrágil", None, None) == "antifragil__"
+    assert chave("O Estrangeiro", "Camus", "850101486X") == (
+        "o_estrangeiro__camus__850101486x"
+    )
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [
+        ("9788525049612", "9788525049612"),
+        (" 978-85-250-4961-2 ", "9788525049612"),
+        ("8501014869", "8501014869"),
+        ("85-7326-120-x", "857326120X"),
+        ("0", None),
+        ("", None),
+        (None, None),
+        ("123", None),
+        ("97885250496", None),
+        ("X501014869", None),
+    ],
+)
+def test_normalizar_isbn(valor, esperado):
+    assert normalizar_isbn(valor) == esperado
+
+
+def test_tentativas_com_isbn_vem_primeiro():
+    assert tentativas("O Estrangeiro", "Albert Camus", "8501014869")[0] == (
+        "isbn",
+        "isbn:8501014869",
+    )
+    assert tentativas("O Estrangeiro", None, "8501014869") == [
+        ("isbn", "isbn:8501014869"),
+        ("titulo", '"O Estrangeiro"'),
+    ]
+    assert all(b != "isbn" for b, _ in tentativas("O Estrangeiro", "Camus"))
+
+
+def test_buscar_livro_isbn_aceita_em_qualquer_idioma():
+    http = FakeHttp(
+        {
+            "isbn:1873631405": {
+                "items": [item("l", "Lion Rampant", ["Robert Woollcombe"], "en")]
+            }
+        }
+    )
+    r = buscar_livro(http, "u", "lion rampant", "Robert Woollcombe", isbn="1873631405")
+    assert (r.busca, r.indice) == ("isbn", 0)
+    assert http.queries == ["isbn:1873631405"]
+
+
+def test_buscar_livro_isbn_vazio_cai_para_titulo():
+    http = FakeHttp(
+        {
+            '"e não sobrou nenhum" inauthor:christie': {
+                "items": [item("c", "E não sobrou nenhum", ["Agatha Christie"], "pt")]
+            }
+        }
+    )
+    r = buscar_livro(
+        http, "u", "e não sobrou nenhum", "Agatha Christie", isbn="9788525049612"
+    )
+    assert r.busca == "autor"
+    assert http.queries[0] == "isbn:9788525049612"
+
+
+def test_buscar_livro_isbn_de_outro_autor_cai_para_titulo():
+    http = FakeHttp(
+        {
+            "isbn:8501014869": {"items": [item("x", "Outro", ["Fulano"], "pt")]},
+            '"O Estrangeiro" inauthor:camus': {
+                "items": [item("e", "O Estrangeiro", ["Albert Camus"], "pt-BR")]
+            },
+        }
+    )
+    r = buscar_livro(http, "u", "O Estrangeiro", "Albert Camus", isbn="8501014869")
+    assert (r.busca, r.resposta["items"][r.indice]["id"]) == ("autor", "e")
 
 
 @pytest.mark.parametrize(
@@ -240,7 +318,10 @@ def _extract_sem_resultado(monkeypatch, tmp_path, landing_existente):
 
     import pipelines.livros.google_books.google_books_etl as gb
 
-    livros = [("Dom Casmurro", "Machado de Assis"), ("Antifrágil", "Taleb")]
+    livros = [
+        ("Dom Casmurro", "Machado de Assis", "8535910697"),
+        ("Antifrágil", "Taleb", None),
+    ]
     cfg = SimpleNamespace(
         options={"chaves_file": "chaves.csv"},
         parameter_dir=tmp_path,
