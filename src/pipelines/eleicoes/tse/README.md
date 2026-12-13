@@ -34,6 +34,20 @@ uv run python -m pipelines.eleicoes.tse.tse_etl receitas_candidatos --steps tran
 
 `receitas_candidatos` é a pesada (vários GB de bronze); as outras levam segundos.
 
+## Prod
+
+- O landing de prod (lake do atb) também é alimentado à mão: só os arquivos de
+  receitas, enviados uma vez e a cada atualização dos zips:
+  ```bash
+  rsync -av --prune-empty-dirs --include='*/' --include='[Rr]eceita*' \
+    --exclude='*' ${LAKE_ROOT}/raw/demodados/tse/contas_eleitorais/ \
+    atb:/srv/lake/buckets/raw/demodados/tse/contas_eleitorais/
+  ```
+- O parse lê as colunas como `string[pyarrow]`: o Airflow precisa do `pyarrow`
+  (`requirements.txt` do `my_orchestrator`). Sem ele o `receitas_candidatos` não
+  cabe na memória (com ele, ~6 GB de pico).
+- A DAG roda as entidades em sequência e só manualmente (dado histórico).
+
 ## A tabela
 
 - **Larga**: os layouts de cada época ficam lado a lado, unidos pelo nome
