@@ -9,8 +9,13 @@ Nada de dbt no caminho: as consultas de parâmetro leem o schema da carga
 (``PostgresClient()``, sem ``models_target``) — as tabelas ``nhl_raw_*`` e a de
 controle ``nhl_ingestion_control``, que registra cada arquivo já ingerido.
 
-Ordem: ``games_summary`` (base dos IDs) -> os seis dinâmicos. ``seasons`` e
-``teams`` mudam uma vez por ano; ``teams`` é pré-requisito de ``club_stats``.
+Ordem: ``seasons`` e ``teams`` -> ``games_schedule`` (agenda, base dos IDs dos
+jogos) -> os seis dinâmicos. ``teams`` dá a sigla que as URLs de agenda e de
+``club_stats`` esperam.
+
+A agenda vem do api-web (``club-schedule-season``) porque o endpoint de jogos da
+API de stats (``/stats/rest/en/game``) passou a recusar listagens: só aceita
+``cayenneExp=id=<game_id>``.
 """
 
 import logging
@@ -35,12 +40,18 @@ CONFIG_FILE = Path(__file__).parent / "nhl_config.yml"
 # Tabelas da raw consultadas para montar os parâmetros (nomes fixos da fonte).
 T_SEASONS = "nhl_raw_all_seasons_id"
 T_TEAMS = "nhl_raw_all_teams_id"
-T_GAMES_SUMMARY = "nhl_raw_all_games_summary"
+T_GAMES_SCHEDULE = "nhl_raw_all_games_schedule"
 T_CLUB_STATS = "nhl_raw_all_club_stats"
 
-# Jogo que consta da agenda oficial (1) e já terminou (7).
-AGENDADO = "(payload ->> 'gameScheduleStateId')::INT = 1"
-REALIZADO = "(payload ->> 'gameStateId')::INT = 7"
+# Jogo que consta da agenda oficial (OK) e já encerrado oficialmente (OFF). FINAL
+# (acabou, súmula ainda não oficializada) fica de fora: os dinâmicos não rebaixam
+# arquivo já salvo (skip_existing), então um boxscore provisório ficaria para sempre.
+AGENDADO = "payload ->> 'gameScheduleState' = 'OK'"
+REALIZADO = "payload ->> 'gameState' = 'OFF'"
+
+# Times que jogaram numa temporada (o ``teamId`` numérico; a sigla vem de teams).
+URL_TIMES_DA_TEMPORADA = "https://api.nhle.com/stats/rest/en/team/summary"
+ID_PLACEHOLDER = 70  # "time" placeholder da NHL, fora de tudo como no staging
 
 
 # ------------------------- consultas de parâmetros -------------------------
@@ -66,6 +77,67 @@ def _temporada(cfg: PipelineConfig, schema: str) -> str:
     return str(int(season))  # int(): o valor vai interpolado no SQL
 
 
+def _temporadas_agenda(cfg: PipelineConfig, schema: str) -> list[int]:
+    """``options.season_id`` ou as duas temporadas mais recentes.
+
+    Duas porque o endpoint de seasons publica a temporada seguinte meses antes
+    do primeiro jogo: com só a maior, a agenda da que está acabando (playoffs)
+    pararia de atualizar.
+    """
+    season = cfg.options.get("season_id")
+    if season is not None:
+        return [int(season)]  # int(): o valor vai interpolado no SQL
+    sql = f"""
+    SELECT DISTINCT payload::INT AS season_id
+    FROM {schema}.{T_SEASONS}
+    ORDER BY season_id DESC
+    LIMIT 2
+    """
+    return [int(r["season_id"]) for r in _query(sql, ["season_id"])]
+
+
+def params_agenda(cfg: PipelineConfig) -> list[dict]:
+    """``team_id`` (sigla) e ``season_id`` de cada time que jogou na temporada.
+
+    Os times de cada temporada vêm da API de stats (``team/summary``); a sigla,
+    que a URL do ``club-schedule-season`` espera, vem de ``nhl_raw_all_teams_id``.
+    Temporada sem jogo ainda (próxima, na entressafra) devolve zero times.
+    """
+    s = _schema(cfg)
+    siglas = {
+        int(r["nhl_team_id"]): r["team_id"]
+        for r in _query(
+            f"""
+            SELECT (payload ->> 'id')::INT AS nhl_team_id,
+                   payload ->> 'triCode'   AS team_id
+            FROM {s}.{T_TEAMS}
+            """,
+            ["nhl_team_id", "team_id"],
+        )
+    }
+
+    http = HttpClient(logger, retries=3, backoff_factor=0.5, timeout=30)
+    rows = []
+    for season in _temporadas_agenda(cfg, s):
+        body = http.get_json(
+            URL_TIMES_DA_TEMPORADA, params={"cayenneExp": f"seasonId={season}"}
+        )
+        if body is None:
+            logger.warning(f"⚠️ Sem a lista de times de {season}; temporada pulada")
+            continue
+        ids = {int(t["teamId"]) for t in body.get("data", [])} - {ID_PLACEHOLDER}
+        sem_sigla = sorted(i for i in ids if i not in siglas)
+        if sem_sigla:
+            logger.warning(f"⚠️ {season}: time(s) sem sigla em teams: {sem_sigla}")
+        rows += [
+            {"team_id": siglas[i], "season_id": season}
+            for i in sorted(ids)
+            if i in siglas
+        ]
+    logger.info(f"🔎 {len(rows)} agenda(s) de time a requisitar")
+    return rows
+
+
 def params_jogos(cfg: PipelineConfig) -> list[dict]:
     """``game_id`` dos jogos já realizados na temporada que faltam carregar.
 
@@ -81,7 +153,7 @@ def params_jogos(cfg: PipelineConfig) -> list[dict]:
     sql = f"""
     WITH jogos_realizados AS (
         SELECT DISTINCT (payload ->> 'id')::BIGINT AS game_id
-        FROM {s}.{T_GAMES_SUMMARY}
+        FROM {s}.{T_GAMES_SCHEDULE}
         WHERE {AGENDADO}
           AND {REALIZADO}
           AND (payload ->> 'season')::INT = {_temporada(cfg, s)}
@@ -106,7 +178,7 @@ def params_times(cfg: PipelineConfig) -> list[dict]:
     """``team_id`` (triCode), ``season_id`` e ``game_type_id`` da temporada atual.
 
     A URL de ``club-stats`` espera a sigla do time, não o id numérico: os times
-    que jogaram vêm de ``games_summary`` e a sigla de ``teams`` (id 70 é o
+    que jogaram vêm da agenda (``games_schedule``) e a sigla de ``teams`` (id 70 é o
     "placeholder" da NHL e fica de fora, como no staging do dbt).
     """
     s = _schema(cfg)
@@ -115,9 +187,9 @@ def params_times(cfg: PipelineConfig) -> list[dict]:
         SELECT
             (payload ->> 'season')::INT         AS season_id,
             (payload ->> 'gameType')::INT       AS game_type_id,
-            (payload ->> 'homeTeamId')::INT     AS home_team_id,
-            (payload ->> 'visitingTeamId')::INT AS visiting_team_id
-        FROM {s}.{T_GAMES_SUMMARY}
+            (payload -> 'homeTeam' ->> 'id')::INT AS home_team_id,
+            (payload -> 'awayTeam' ->> 'id')::INT AS visiting_team_id
+        FROM {s}.{T_GAMES_SCHEDULE}
         WHERE {AGENDADO} AND {REALIZADO}
     ),
     temporada_atual AS (
@@ -138,7 +210,7 @@ def params_times(cfg: PipelineConfig) -> list[dict]:
             (payload ->> 'id')::INT AS nhl_team_id,
             (payload ->> 'triCode') AS team_id
         FROM {s}.{T_TEAMS}
-        WHERE (payload ->> 'id')::INT <> 70
+        WHERE (payload ->> 'id')::INT <> {ID_PLACEHOLDER}
     )
     SELECT DISTINCT t.team_id, j.season_id, j.game_type_id
     FROM times_por_jogo AS j
@@ -151,7 +223,7 @@ def params_times(cfg: PipelineConfig) -> list[dict]:
 def _cte_jogadores(s: str) -> str:
     """CTEs ``base`` (temporada/tipo de jogo atuais) e ``jogadores``.
 
-    A temporada vem da **agenda** (``games_summary``), não da tabela de seasons:
+    A temporada vem da **agenda** (``games_schedule``), não da tabela de seasons:
     o endpoint de seasons já lista a temporada seguinte, que ainda não tem
     ``club_stats`` e zeraria a lista de jogadores.
     """
@@ -160,11 +232,11 @@ def _cte_jogadores(s: str) -> str:
         SELECT
             (payload ->> 'season')::INT        AS season_id,
             MAX((payload ->> 'gameType')::INT) AS game_type_id
-        FROM {s}.{T_GAMES_SUMMARY}
+        FROM {s}.{T_GAMES_SCHEDULE}
         WHERE {AGENDADO}
           AND (payload ->> 'season')::INT = (
               SELECT MAX((payload ->> 'season')::INT)
-              FROM {s}.{T_GAMES_SUMMARY}
+              FROM {s}.{T_GAMES_SCHEDULE}
               WHERE {AGENDADO}
           )
         GROUP BY 1
@@ -299,8 +371,8 @@ ETLS = {
     # estáticos: 1 request, full refresh
     "seasons": Etl(),
     "teams": Etl(),
-    "games_summary": Etl(),
     # dinâmicos: IDs de uma consulta na raw (params_*), sem dbt no meio
+    "games_schedule": Etl(extract=partial(extract_dynamic, params=params_agenda)),
     "games_summary_details": Etl(extract=partial(extract_dynamic, params=params_jogos)),
     "games_details": Etl(extract=partial(extract_dynamic, params=params_jogos)),
     "play_by_play": Etl(extract=partial(extract_dynamic, params=params_jogos)),

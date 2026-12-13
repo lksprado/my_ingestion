@@ -16,7 +16,7 @@ ETL em `nhl_etl.py` (todas as entidades); configuração em `nhl_config.yml`.
 |---|---|---|
 | `seasons` | `raw_nhl.nhl_raw_all_seasons_id` | full (anual) |
 | `teams` | `raw_nhl.nhl_raw_all_teams_id` | full (anual) |
-| `games_summary` | `raw_nhl.nhl_raw_all_games_summary` | full (diário) |
+| `games_schedule` | `raw_nhl.nhl_raw_all_games_schedule` | full (diário; baixa só as temporadas recentes, carrega o landing inteiro) |
 | `games_summary_details` | `raw_nhl.nhl_raw_all_games_summary_details` | incremental |
 | `games_details` | `raw_nhl.nhl_raw_all_games_details` | incremental |
 | `play_by_play` | `raw_nhl.nhl_raw_all_play_by_play` | incremental |
@@ -41,12 +41,13 @@ usa um `load_fn` próprio para carregar a temporada mais recente.
 
 ## De onde vêm os IDs (sem dbt)
 
-As quatro consultas de parâmetro leem o **mesmo banco da carga** (`PostgresClient()`,
+As consultas de parâmetro leem o **mesmo banco da carga** (`PostgresClient()`,
 não `models_target`), só o schema `raw_nhl`:
 
 | Função | Entidades | O que devolve |
 |---|---|---|
-| `params_jogos` | `games_details`, `games_summary_details`, `play_by_play` | `game_id` dos jogos já realizados (`gameStateId = 7`) na temporada atual que ainda não constam de `cfg.db_table` na tabela de controle |
+| `params_agenda` | `games_schedule` | `team_id` (triCode) e `season_id` dos times de cada temporada: as duas mais recentes de `nhl_raw_all_seasons_id`, ou `options.season_id`. Os times vêm da API de stats (`team/summary`), a sigla de `nhl_raw_all_teams_id` |
+| `params_jogos` | `games_details`, `games_summary_details`, `play_by_play` | `game_id` dos jogos encerrados oficialmente (`gameState = OFF`) na temporada atual que ainda não constam de `cfg.db_table` na tabela de controle |
 | `params_times` | `club_stats` | `team_id` (triCode), `season_id`, `game_type_id` dos times com jogo realizado na temporada atual, tipos 2 e 3 |
 | `params_jogadores` | `players` | `player_id` de goleiros e jogadores de linha em `nhl_raw_all_club_stats` na temporada/tipo atuais |
 | `params_jogadores_temporada` | `player_game_log` | os mesmos `player_id` com `season_id`/`game_type_id` |
@@ -55,19 +56,19 @@ O critério de "já tenho" é a tabela de controle da ingestão — o metadado q
 próprio `JsonbLoader` grava —, e não um objeto do dbt: nenhuma etapa aqui depende
 de uma execução do `my_analytics`.
 
-`params_jogadores*` derivam a temporada da **agenda** (`games_summary`), não de
+`params_jogadores*` derivam a temporada da **agenda** (`games_schedule`), não de
 `nhl_raw_all_seasons_id`: o endpoint de seasons já lista a temporada seguinte, que
 ainda não tem `club_stats` e zeraria a lista de jogadores. É o mesmo critério que as
 views usavam.
 
 ## Ordem de execução
 
-`games_summary` é a base de tudo (é dela que saem os jogos realizados); `teams`
-traduz id → triCode para `club_stats`; `club_stats` alimenta `players` e
+`teams` traduz id → triCode para a agenda e para `club_stats`; `games_schedule` é a
+base de tudo (é dela que saem os jogos realizados); `club_stats` alimenta `players` e
 `player_game_log`. Sem dbt no meio:
 
 ```bash
-uv run python -m pipelines.esportes.nhl.nhl_etl games_summary     # 1) base dos IDs
+uv run python -m pipelines.esportes.nhl.nhl_etl seasons teams games_schedule  # 1) base
 uv run python -m pipelines.esportes.nhl.nhl_etl \
     games_summary_details games_details play_by_play \
     club_stats player_game_log players                            # 2) os seis dinâmicos
@@ -112,6 +113,25 @@ for entidade in ("games_details", "games_summary_details", "play_by_play"):
 
 Não dá para usar `build_etl` aqui: ele relê o YAML e perderia o `season_id`.
 
+O mesmo vale para o **histórico da agenda**: o diário só baixa as duas temporadas mais
+recentes, mas o load recarrega tudo o que está em `raw_club_schedule/`. Para trazer
+temporadas antigas, uma vez:
+
+```python
+from core import GenericETL, PipelineConfig, PostgresClient, setup_logger
+from pipelines.esportes.nhl.nhl_etl import CONFIG_FILE, extract_dynamic, params_agenda
+
+setup_logger()
+temporadas = PostgresClient().read_sql(
+    "SELECT payload::INT AS s FROM raw_nhl.nhl_raw_all_seasons_id ORDER BY 1"
+)["s"]
+cfg = PipelineConfig.from_yaml(CONFIG_FILE, "games_schedule")
+for season in temporadas:
+    cfg.options["season_id"] = int(season)
+    extract_dynamic(cfg, params=params_agenda)
+GenericETL(cfg).load()
+```
+
 O load não precisa de `season_id`: o `JsonbLoader` pega do landing o que ainda não
 está na tabela de controle. `skip_existing` continua valendo, então o que já foi
 baixado não é rebaixado.
@@ -126,9 +146,17 @@ Como os `params_*` leem esse mesmo controle, extract e load enxergam o mesmo del
 
 ## Armadilhas
 
-- `all_games_summary.json` tem ~33 MB e é serializado em memória antes do COPY.
+- O endpoint de jogos da API de stats (`/stats/rest/en/game`) só aceita
+  `cayenneExp=id=<game_id>`: qualquer listagem devolve `400 Invalid filter`. Por isso a
+  agenda vem do `club-schedule-season` do api-web. A tabela antiga
+  `nhl_raw_all_games_summary` ficou congelada (nunca `DROP`).
+- Cada jogo aparece duas vezes em `nhl_raw_all_games_schedule` (agenda do mandante e do
+  visitante): consultas e dbt deduplicam por `id`. Jogos fora dos calendários dos clubes
+  (ex.: torneio olímpico) não entram.
+- Temporada sem jogo ainda: `team/summary` devolve zero times e a agenda dela só
+  aparece depois do primeiro jogo.
 - A API devolve 404 para jogos ainda não realizados: o `HttpClient` loga e pula.
-  O `params_jogos` já filtra por `gameStateId = 7`.
+  O `params_jogos` já filtra por jogo encerrado oficialmente (`gameState = OFF`).
 - `player_game_log` grava em `raw_game_log/<season_id>/` e carrega **só a pasta de
   maior nome** (temporada mais recente). Para recarregar uma temporada antiga, use
   o `JsonbLoader` direto com os arquivos da pasta.

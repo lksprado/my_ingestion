@@ -10,7 +10,8 @@
 # control_table. Lidas pelo nhl_etl.py:
 #   season_subdir  - grava/lê em subpasta <season_id>/ (carrega só a mais recente)
 #   skip_existing  - não rebaixa arquivo já presente no landing (dado imutável)
-#   season_id      - força a temporada de params_jogos (backfill); sem ela, a atual
+#   season_id      - força a temporada de params_jogos/params_agenda (backfill);
+#                    sem ela, a atual
 #   workers        - threads de extração (1 = sequencial)
 #
 # Quais IDs requisitar NÃO vem do YAML: cada entidade dinâmica tem sua consulta
@@ -46,16 +47,17 @@ sources:
       overwrite: true
       array_key: "data"
 
-  games_summary:
-    base_url: "https://api.nhle.com/stats/rest/en/game"
-    subpath: "single"
-    landing_file: "all_games_summary.json"
-    db_table: "nhl_raw_all_games_summary"
-    options:
-      overwrite: true
-      array_key: "data"
-
   # ---------- dinâmicos: IDs de uma consulta na raw (params_* no nhl_etl) ----------
+  games_schedule:             # agenda: um arquivo por time e temporada
+    base_url: "https://api-web.nhle.com/v1/club-schedule-season/{team_id}/{season_id}"
+    subpath: "raw_club_schedule"
+    landing_file: "club_schedule_{team_id}_{season_id}.json"
+    db_table: "nhl_raw_all_games_schedule"
+    options:
+      overwrite: true          # recarrega todas as temporadas do landing
+      array_key: "games"
+      file_pattern: "club_schedule_*_*.json"
+
   games_details:              # boxscore: detalhes do jogo com jogadores
     base_url: "https://api-web.nhle.com/v1/gamecenter/{game_id}/boxscore"
     subpath: "raw_all_games_details"

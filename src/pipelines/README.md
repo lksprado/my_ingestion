@@ -246,7 +246,7 @@ arquivo (buracos dos últimos `options.lookback_days` e tudo depois do último d
 baixado). Veja `clima/openweather` e `energia/solar`.
 
 **Várias entidades de uma vez.** `<fonte>_etl a b c` roda só essas, em sequência,
-isolando falhas (ex.: os seis dinâmicos da NHL depois do `games_summary`).
+isolando falhas (ex.: os seis dinâmicos da NHL depois do `games_schedule`).
 
 ---
 
