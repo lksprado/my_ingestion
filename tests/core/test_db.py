@@ -184,6 +184,16 @@ def test_target_for_models_usa_o_models_target(monkeypatch):
     assert target_for("models") is alvo
 
 
+def test_target_for_finances_usa_o_finances_target(monkeypatch):
+    import settings as settings_module
+
+    alvo = DbTarget(host="h", name="finances", user="u", password="p")
+    monkeypatch.setattr(
+        type(settings_module.settings), "finances_target", property(lambda _: alvo)
+    )
+    assert target_for("finances") is alvo
+
+
 def test_target_for_rejeita_nome_desconhecido():
     with pytest.raises(ValueError, match="db_target"):
         target_for("sandbox")

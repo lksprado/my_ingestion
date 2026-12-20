@@ -79,7 +79,7 @@ if __name__ == "__main__":
 - `db_schema` ausente ou sem prefixo `raw_` levanta `ValueError` antes de conectar.
 - O banco vem de `cfg.db_target`: `ingestion` (default) usa `settings.db_target`;
   `models` usa `settings.models_target` (em dev, o `analytics_dev`; em prod, o mesmo
-  banco). Vale também para a tabela de controle.
+  banco); `finances` usa `settings.finances_target` (banco local `finances`, erro em prod). Vale também para a tabela de controle.
 
 ### `Etl(extract=None, transform=None, load=None)`
 Dataclass com as funções de uma entidade; `None` usa o default do `GenericETL`.
@@ -120,7 +120,7 @@ source, *, env=None, **overrides)` é a forma de construir (o `env` default vem 
 | `db_table` / `db_schema` | tabela e schema destino (`raw_<fonte>`) |
 | `load` | de onde carregar: `table` (default) \| `files` \| `jsonb` \| `none` |
 | `write` | como escrever na tabela: `truncate` (default) \| `append` |
-| `db_target` | banco da carga: `ingestion` (default) \| `models` (em dev, `analytics_dev`) |
+| `db_target` | banco da carga: `ingestion` (default) \| `models` (em dev, `analytics_dev`) \| `finances` (só dev) |
 | `bronze_sep` | separador do bronze (default `;`) |
 | `options` | dict livre do bloco `options:` (as chaves que a core lê estão na tabela abaixo) |
 | `criar_dirs` | cria os diretórios no `__init__` (default `True`; em testes use `False`) |
@@ -156,7 +156,7 @@ merge):
 db_schema: "raw_camara"
 load: table                       # opcional
 write: truncate                   # opcional (truncate | append)
-db_target: ingestion              # opcional (ingestion | models)
+db_target: ingestion              # opcional (ingestion | models | finances)
 environments:
   dev:
     base_raw: "${LAKE_ROOT}/raw/demodados/camara"
