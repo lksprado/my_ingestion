@@ -1,0 +1,79 @@
+# Fonte: U.S. Census Bureau — quantidade de empresas por atividade (NAICS) nos EUA.
+#   cbp, nes, bds: Census Data API (exige CENSUS_API_KEY).
+#   bfs_mensal, bfs_semanal: CSVs públicos, sem chave.
+#
+# ``{ano}`` (cbp, nes) e ``{arquivo}`` (bfs_*) são resolvidos pelo pipeline.
+#
+# options da fonte:
+#   primeiro_ano  primeiro ano com NAICS (antes disso a classificação é SIC)
+#   medidas       contagens pedidas à API; a marca de supressão (<medida>_F) vem junto
+#   faixa         dimensão de tamanho trazida aberta, uma linha por faixa (001 = total)
+#   predicados    filtros da consulta; o que não existe no ano é omitido
+#   workers       requisições em paralelo
+#   arquivos      CSVs baixados para o landing
+db_schema: "raw_census"
+
+environments:
+  dev:
+    base_raw: "${LAKE_ROOT}/raw/census"
+    base_bronze: "${LAKE_ROOT}/bronze/census"
+  prod:
+    base_raw: "/usr/local/airflow/mylake/raw/census"
+    base_bronze: "/usr/local/airflow/mylake/bronze/census"
+
+sources:
+  cbp:
+    base_url: "https://api.census.gov/data/{ano}/cbp"
+    subpath: "cbp"
+    landing_file: "cbp_{ano}.json"
+    bronze_file: "census_cbp.csv"
+    db_table: "cbp"
+    options:
+      primeiro_ano: 1998
+      medidas: [ESTAB, EMP, PAYANN]
+      faixa: EMPSZES
+      predicados: {LFO: "001"}
+      workers: 4
+
+  nes:
+    base_url: "https://api.census.gov/data/{ano}/nonemp"
+    subpath: "nes"
+    landing_file: "nes_{ano}.json"
+    bronze_file: "census_nes.csv"
+    db_table: "nes"
+    options:
+      primeiro_ano: 1997
+      medidas: [NESTAB, NRCPTOT]
+      predicados: {LFO: "001", RCPSZES: "001"}
+      workers: 4
+
+  bds:
+    base_url: "https://api.census.gov/data/timeseries/bds"
+    subpath: "bds"
+    landing_file: "bds.json"
+    bronze_file: "census_bds.csv"
+    db_table: "bds"
+    options:
+      medidas: [FIRM, ESTAB, EMP]
+      faixa: EMPSZFI
+      # YEAR=* traz a série toda; time=from 1978 só devolve o ano mais recente.
+      predicados: {YEAR: "*"}
+
+  bfs_mensal:
+    base_url: "https://www.census.gov/econ/bfs/csv/{arquivo}.csv"
+    subpath: "bfs_mensal"
+    landing_file: "{arquivo}.csv"
+    bronze_file: "census_bfs_mensal.csv"
+    db_table: "bfs_mensal"
+    options:
+      arquivos: [bfs_monthly]
+
+  bfs_semanal:
+    base_url: "https://www.census.gov/econ/bfs/csv/{arquivo}.csv"
+    subpath: "bfs_semanal"
+    landing_file: "{arquivo}.csv"
+    bronze_file: "census_bfs_semanal.csv"
+    db_table: "bfs_semanal"
+    options:
+      # date_table: início e fim de cada semana do calendário da BFS
+      arquivos: [naics2, naics3, date_table]

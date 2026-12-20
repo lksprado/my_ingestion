@@ -20,7 +20,7 @@ pipelines/<domínio>/<fonte>/
 └── README.md              # obrigatório (ver seção 7)
 ```
 
-O **domínio** é o assunto, não a origem técnica: `legislativo`, `financas`,
+O **domínio** é o assunto, não a origem técnica: `legislativo`, `financas`, `economia`,
 `precos`, `energia`, `clima`, `esportes`, `livros`. A **fonte** é o sistema de
 origem (`camara`, `atacadao`, `vide_editorial`), não a entidade.
 
