@@ -1,6 +1,6 @@
 # Fonte: scraping da Vide Editorial (HTML -> lista de produtos em JSON no landing).
 # Os subpaths raw/vide/destaques e raw/vide/paginas preservam o histórico de JSONs.
-# Schema e tabela (raw_vide_editora.vide_raw_home_featured) preservam os que o my_analytics lê.
+# Schema e tabelas (raw_vide_editora.vide_raw_*) preservam os que o my_analytics lê.
 db_schema: "raw_vide_editora"
 
 environments:
@@ -21,12 +21,15 @@ sources:
     options:
       file_pattern: "vide_livros_em_destaque_*.json"   # só os JSONs desta entidade
 
-  # Páginas de categoria: extract-only (load: none), sem consumidor no momento.
+  # Páginas de categoria: o landing acumula um JSON por página e data, e a carga é
+  # full refresh a partir de todos eles. Nada pode mover esses JSONs: são o histórico
+  # da tabela (lida pelo stg_vide_category_pages do my_analytics).
   categorias:
     base_url: "https://videeditorial.com.br/"
     subpath: "paginas"
     landing_file: "{name}_page_{page}_{date}.json"
-    load: none
+    bronze_file: "vide_paginas_categorias.csv"
+    db_table: "vide_raw_category_pages"
     options:
       delay: 1.2
       hrefs:

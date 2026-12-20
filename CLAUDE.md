@@ -42,7 +42,7 @@ uv run python -m pipelines.<domínio>.<fonte>.<fonte>_etl [entidade ...] [--step
 - **Nomes legados — não renomeie** (o `my_analytics` lê em `models/staging/_sources.yml`):
   `raw_camara.raw_camara_*` (`votos_orientacao` → `raw_camara_votacoes_orientacao`), `raw_senado.raw_senado_*`,
   `raw_ecidadania.raw_ecidadania_*`, `raw_radar_congresso.raw_radar_*`, `raw_ranking_politicos.raw_ranking_*`,
-  `raw_google_sheets.*`, `raw_vide_editora.vide_raw_home_featured`,
+  `raw_google_sheets.*`, `raw_vide_editora.vide_raw_*`,
   `raw_apsystem.solar_daily_energy|solar_hourly_energy`, `raw_openweather.openweather_daily`,
   `raw_nhl.nhl_raw_*`, `raw_nhl.nhl_ingestion_control`; pastas `raw/nhl/*`, `raw/demodados/*`, `raw/vide`.
   Fonte nova: `raw_<fonte>.<entidade>`.
