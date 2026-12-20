@@ -264,8 +264,8 @@ ingestão** e não precisa do `GenericETL`. Hoje são:
 
 Mesmo aí, use `HttpClient`, `PostgresClient.read_sql`, `write_csv`,
 `concat_files_to_df` e `setup_logger()` da `core`. Tudo o mais está no padrão,
-inclusive a fonte sem transform (NHL, `load: jsonb`) e as entidades sem carga
-(`load: none`: `investimentos/fgc` e `vide_editorial/categorias`).
+inclusive a fonte sem transform (NHL, `load: jsonb`) e a entidade sem carga
+(`load: none`: `investimentos/fgc`).
 
 ---
 

@@ -1,8 +1,12 @@
-"""ETL da Vide Editorial (scraping) -> ``raw_vide_editora.vide_raw_home_featured``.
+"""ETL da Vide Editorial (scraping) -> ``raw_vide_editora.vide_raw_*``.
 
-O extract parseia o HTML e grava no landing a lista de produtos em JSON.
-``livros_em_destaque`` (home) vai até o banco; ``categorias`` é extract-only
-(``load: none``, sem consumidor no momento).
+O extract parseia o HTML e grava no landing a lista de produtos em JSON; o
+transform junta todos os JSONs do landing e a carga é full refresh.
+``livros_em_destaque`` (home) -> ``vide_raw_home_featured``; ``categorias``
+(páginas de categoria) -> ``vide_raw_category_pages``.
+
+Página sem nenhum produto é tratada como falha: é o sintoma de mudança no HTML do
+site, e gravar ``[]`` deixaria a DAG verde com a tabela parada.
 """
 
 import logging
@@ -173,7 +177,10 @@ def extract_livros_em_destaque(cfg: PipelineConfig) -> None:
     html = http.get_text(cfg.url_base)
     if html is None:
         raise RuntimeError(f"Extract falhou: {cfg.url_base}")
-    http.save_json(parse_home_sales(html), cfg.landing_dir, cfg.landing_file)
+    products = parse_home_sales(html)
+    if not products:
+        raise RuntimeError(f"Nenhum produto em {cfg.url_base}: o HTML mudou?")
+    http.save_json(products, cfg.landing_dir, cfg.landing_file)
 
 
 def _parse_destaques(path: Path) -> pd.DataFrame:
@@ -193,6 +200,16 @@ def transform_livros_em_destaque(cfg: PipelineConfig) -> None:
 def extract_categorias(cfg: PipelineConfig) -> None:
     """Todas as páginas de cada categoria de ``options.hrefs``."""
     http = _http()
+
+    def save_page(html: str, name: str, page: int) -> bool:
+        products = parse_content_pages(html)
+        if not products:
+            logger.warning(f"{name}: página {page} sem produtos")
+            return False
+        filename = cfg.landing_file.format(name=name, page=page)
+        http.save_json(products, cfg.landing_dir, filename)
+        return True
+
     delay = float(cfg.options.get("delay", 1.0))
     pedidas = falhas = 0
 
@@ -206,31 +223,33 @@ def extract_categorias(cfg: PipelineConfig) -> None:
             continue
         last_page = get_last_page_number(html)
         logger.info(f"{name}: {last_page} pagina(s)")
-        http.save_json(
-            parse_content_pages(html),
-            cfg.landing_dir,
-            cfg.landing_file.format(name=name, page=1),
-        )
+        if not save_page(html, name, 1):
+            falhas += 1
         for page in range(2, last_page + 1):
             sleep(delay)
             html = http.get_text(f"{link}{sep}page={page}")
             pedidas += 1
-            if html is None:
+            if html is None or not save_page(html, name, page):
                 falhas += 1
-                continue
-            http.save_json(
-                parse_content_pages(html),
-                cfg.landing_dir,
-                cfg.landing_file.format(name=name, page=page),
-            )
     ensure_some_success(pedidas, falhas, "página(s)", log=logger)
+
+
+def _parse_categorias(path: Path) -> pd.DataFrame:
+    # Sem inferência de tipos: o valor vai para a raw como foi coletado.
+    df = pd.read_json(path, dtype=False, convert_dates=False)
+    # O dbt deriva a categoria do nome do arquivo.
+    return df.assign(source_filename=path.name)
+
+
+def transform_categorias(cfg: PipelineConfig) -> None:
+    write_bronze(cfg, concat_landing(cfg, _parse_categorias))
 
 
 ETLS = {
     "livros_em_destaque": Etl(
         extract=extract_livros_em_destaque, transform=transform_livros_em_destaque
     ),
-    "categorias": Etl(extract=extract_categorias),
+    "categorias": Etl(extract=extract_categorias, transform=transform_categorias),
 }
 
 if __name__ == "__main__":
