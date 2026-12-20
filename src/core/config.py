@@ -5,7 +5,7 @@ Os YAMLs de fonte seguem a estrutura::
     db_schema: raw_<fonte>      # schema destino de todas as tabelas do arquivo
     load: table                 # modo de carga padrão (table | files | jsonb | none)
     write: truncate             # como escrever (truncate | append)
-    db_target: ingestion        # banco da carga (ingestion | models)
+    db_target: ingestion        # banco da carga (ingestion | models | finances)
     bronze_sep: ";"             # separador do bronze (default ";")
     options: {...}              # opções comuns a todos os sources (opcional)
     environments:
@@ -52,8 +52,9 @@ LOAD_MODES: tuple[str, ...] = ("table", "files", "jsonb", "none")
 
 # ingestion = settings.db_target (em dev, o ingestion_sandbox); models =
 # settings.models_target (em dev, o analytics_dev). Em prod os dois são o mesmo.
-DbTargetName = Literal["ingestion", "models"]
-DB_TARGETS: tuple[str, ...] = ("ingestion", "models")
+# finances = settings.finances_target, o banco das finanças pessoais, só em dev.
+DbTargetName = Literal["ingestion", "models", "finances"]
+DB_TARGETS: tuple[str, ...] = ("ingestion", "models", "finances")
 
 
 def _template_vars() -> dict[str, str]:
@@ -96,7 +97,7 @@ class PipelineConfig:
         db_schema: schema destino, obrigatoriamente ``raw_<fonte>``
         load: modo de carga (``table`` | ``files`` | ``jsonb`` | ``none``)
         write: modo de escrita na tabela (``truncate`` | ``append``)
-        db_target: banco da carga (``ingestion`` | ``models``)
+        db_target: banco da carga (``ingestion`` | ``models`` | ``finances``)
         bronze_sep: separador do CSV bronze
         options: dict livre com o bloco ``options:`` do YAML
         criar_dirs: cria os diretórios no ``__init__`` (em testes use ``False``)

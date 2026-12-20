@@ -16,11 +16,9 @@ idempotência vem de recarregar tudo, o que também tolera mudança de schema na
 
 ## Banco de destino
 
-O YAML tem `db_target: models`: em `ENV=dev` a carga vai direto para o
-`analytics_dev` (onde o dbt de dev lê), não para o `ingestion_sandbox`. Os Excel e
-PDFs de b3/avenue só existem no lake local, então essas duas rodam só em dev (a DAG
-`investments__portfolio__ingestion` existe só no Airflow de dev). O google também
-roda em prod, onde o banco é um só.
+São dados pessoais: o YAML tem `db_target: finances`, e a carga vai para o banco local
+`finances`, lido pelo projeto dbt privado `my_finances`. A fonte inteira roda só em dev
+(as DAGs `investments__*` existem só no Airflow local); com `ENV=prod` a carga dá erro.
 
 ## Fontes
 
@@ -29,7 +27,7 @@ roda em prod, onde o banco é um só.
 | `investimentos_b3.py` | `b3` | B3 | Excel mensal (uma aba por classe de ativo), já no landing | `raw_b3.<aba>` |
 | `investimentos_avenue.py` | `avenue` | Avenue | PDF de Account Statement, já no landing | `raw_avenue.assets`, `raw_avenue.dividends_interest` |
 | `investimentos_google.py` | `google` | Google Sheets | Abas declaradas em `options.sheets` | `raw_google_sheets.<aba>` (e `raw_google_sheets.<aba>_<workbook>` nas secundárias) |
-| `investimentos_fgc.py` | `fgc` | DW + CSV do Bacen | `intermediate.int_renda_fixa` | `de_para_instituicoes_fgc.csv` (seed do dbt) — **exceção**, sem GenericETL |
+| `investimentos_fgc.py` | `fgc` | dbt do `my_finances` + CSV do Bacen | `intermediate_financas.int_relatorio_renda_fixa` | `seed_de_para_instituicoes_fgc.csv` (seed do `my_finances`) — **exceção**, sem GenericETL |
 
 ## Como executar
 
@@ -42,7 +40,7 @@ uv run python -m pipelines.financas.investimentos.investimentos_fgc          # �
 
 Sem entidades, `investimentos_etl` roda as três ingestões em sequência e **não aborta**
 quando uma falha: registra o erro, segue para a próxima e sai com código 1 no fim.
-O `fgc` fica fora porque depende da camada `intermediate` já materializada no DW.
+O `fgc` fica fora porque depende da camada `intermediate` do `my_finances` já materializada.
 
 ## Pré-requisitos
 
@@ -89,11 +87,11 @@ normaliza o cabeçalho e grava o bronze. Adicionar uma aba é uma linha em
 (`raw_google_sheets.patrimonio`); os demais recebem o sufixo da chave
 (`raw_google_sheets.patrimonio_deusa`).
 
-**FGC** — lê os emissores distintos de `intermediate.int_renda_fixa` (só produtos
+**FGC** — lê os emissores distintos de `intermediate_financas.int_relatorio_renda_fixa` (só produtos
 cobertos pelo FGC: CDB/LCA/LCI/LC) via `PostgresClient.read_sql`, faz fuzzy match
 com `rapidfuzz` contra a lista de conglomerados prudenciais e herda o conglomerado.
-Matches abaixo do threshold (80) saem como warning. A saída vai para `SEEDS_ROOT`,
-virando seed do dbt.
+Matches abaixo do threshold (80) saem como warning. A saída vai para
+`FINANCES_SEEDS_ROOT`, virando seed do `my_finances`.
 
 ## Convenções
 

@@ -65,6 +65,25 @@ def test_models_target_in_prod_is_db_target(monkeypatch):
     assert s.models_target == s.db_target
 
 
+def test_finances_target_in_dev_is_finances(monkeypatch):
+    s = _settings(monkeypatch)
+    assert s.finances_target.name == "finances"
+    assert s.finances_target.host == s.db_target.host
+
+
+def test_finances_target_raises_in_prod(monkeypatch):
+    s = _settings(
+        monkeypatch,
+        ENV="prod",
+        DB__PROD__HOST="pg",
+        DB__PROD__NAME="analytics_prod",
+        DB__PROD__USER="u",
+        DB__PROD__PASSWORD="p",
+    )
+    with pytest.raises(ValueError, match="só rodam em dev"):
+        _ = s.finances_target
+
+
 def test_active_profile_must_be_complete(monkeypatch):
     with pytest.raises(ValidationError, match="DB__PROD__HOST"):
         _settings(monkeypatch, ENV="prod")

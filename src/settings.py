@@ -16,9 +16,12 @@ inativos podem ficar em branco no .env.
 Em dev, cargas e objetos do dbt vivem em bancos diferentes: a carga vai para o
 sandbox, e o que o dbt constrói (``intermediate``, marts) fica no
 ``analytics_dev``. Leituras desses objetos usam ``settings.models_target``. A
-exceção é a fonte com ``db_target: models`` no YAML (investimentos, que só roda
-local): a carga dela vai direto para o ``analytics_dev``. Em prod os dois são o
-mesmo banco.
+exceção é a fonte com ``db_target: models`` no YAML: a carga dela vai direto para
+o ``analytics_dev``. Em prod os dois são o mesmo banco.
+
+Finanças pessoais (``db_target: finances``) têm banco próprio, o ``finances``, lido
+pelo projeto dbt privado my_finances. Ele só existe em dev: ``settings.finances_target``
+dá erro em prod, para o dado pessoal nunca ir para o servidor.
 
 Configuração de fonte
 ---------------------
@@ -45,6 +48,7 @@ ENV_FILE = REPO_ROOT / ".env"
 # dbt consome no analytics_dev.
 DEV_DB_NAME = "ingestion_sandbox"
 DEV_MODELS_DB_NAME = "analytics_dev"
+FINANCES_DB_NAME = "finances"
 
 
 class DbTarget(BaseModel):
@@ -138,6 +142,8 @@ class Settings(BaseSettings):
     # Data lake local e seeds do dbt (repo externo my_analytics)
     lake_root: Path
     seeds_root: Path
+    # Seeds do projeto dbt privado my_finances (só dev; usado pelo investimentos_fgc)
+    finances_seeds_root: Path | None = None
 
     # Postgres (destino raw_<fonte>.*), um perfil por ambiente
     db: DbProfiles = DbProfiles()
@@ -157,6 +163,16 @@ class Settings(BaseSettings):
         if self.env == "dev":
             return self.db.dev.model_copy(update={"name": DEV_MODELS_DB_NAME})
         return self.db_target
+
+    @property
+    def finances_target(self) -> DbTarget:
+        """Banco das finanças pessoais; só existe em dev."""
+        if self.env != "dev":
+            raise ValueError(
+                f"ENV={self.env}: finanças pessoais só rodam em dev "
+                f"(o banco {FINANCES_DB_NAME} não existe em prod)"
+            )
+        return self.db.dev.model_copy(update={"name": FINANCES_DB_NAME})
 
     @model_validator(mode="after")
     def _validate_db_target(self) -> "Settings":

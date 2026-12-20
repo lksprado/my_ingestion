@@ -259,8 +259,8 @@ ingestão** e não precisa do `GenericETL`. Hoje são:
   de preços da mesma pasta é `GenericETL`).
 - **`financas/fundos_imobiliarios`** — CLI mensal com histórico consolidado em CSV e
   relatório HTML (`dividend_report.py`).
-- **`financas/investimentos/investimentos_fgc.py`** — lê `intermediate.*` do DW e
-  grava um seed.
+- **`financas/investimentos/investimentos_fgc.py`** — lê o dbt do
+  `my_finances` e grava um seed lá.
 
 Mesmo aí, use `HttpClient`, `PostgresClient.read_sql`, `write_csv`,
 `concat_files_to_df` e `setup_logger()` da `core`. Tudo o mais está no padrão,
