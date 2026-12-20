@@ -255,7 +255,8 @@ isolando falhas (ex.: os seis dinâmicos da NHL depois do `games_schedule`).
 O critério é simples: **se não escreve em `raw_<fonte>.*`, não é um pipeline de
 ingestão** e não precisa do `GenericETL`. Hoje são:
 
-- **`precos/atacadao`** — coleta CSV no landing e consolida um seed do dbt.
+- **`precos/atacadao/historic.py`** — consolida CSVs mensais num seed do dbt (a coleta
+  de preços da mesma pasta é `GenericETL`).
 - **`financas/fundos_imobiliarios`** — CLI mensal com histórico consolidado em CSV e
   relatório HTML (`dividend_report.py`).
 - **`financas/investimentos/investimentos_fgc.py`** — lê `intermediate.*` do DW e
