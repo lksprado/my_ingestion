@@ -5,7 +5,7 @@ Uso:
 
 Sem argumentos valida todos os ``src/pipelines/**/*_config.yml``. Recebe também
 ``<fonte>_etl.py`` (valida o YAML da mesma pasta). YAML sem ``sources:`` não é
-config de pipeline (ex.: ``precos/atacadao``) e é pulado.
+config de pipeline (ex.: ``precos/atacadao/store_config.yml``) e é pulado.
 
 Além de ``core.validate_config``, confere que as sources do YAML são as chaves de
 ``ETLS`` no ``<fonte>_etl.py`` da pasta (ou são pedidas por um

@@ -1,0 +1,20 @@
+# Fonte: Atacadão — preços da cesta pessoal (API GraphQL de busca do site).
+# O landing acumula um CSV por loja, keyword e data; o transform reconstrói o
+# bronze a partir de todos eles e a carga é full refresh (write: truncate, o
+# default). Nada pode mover os CSVs do landing: eles são o histórico da tabela.
+# Lojas e keywords ficam em store_config.yml e products_config.yml.
+db_schema: "raw_atacadao"
+
+environments:
+  dev:
+    base_raw: "${LAKE_ROOT}/raw/inflation"
+    base_bronze: "${LAKE_ROOT}/bronze/inflation"
+  prod:
+    base_raw: "/usr/local/airflow/mylake/raw/inflation"
+    base_bronze: "/usr/local/airflow/mylake/bronze/inflation"
+
+sources:
+  precos:
+    subpath: "atacadao"
+    bronze_file: "atacadao_raw.csv"
+    db_table: "atacadao_raw"

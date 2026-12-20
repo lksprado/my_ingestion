@@ -1,4 +1,4 @@
-"""Pipeline de preços do Atacadão.
+"""Coleta de preços do Atacadão (extract do ``atacadao_etl.py``).
 
 Busca produtos via API GraphQL por keyword e grava CSVs diários no lake:
 ``${LAKE_ROOT}/raw/inflation/atacadao``.
@@ -10,7 +10,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from core import HttpClient, load_yaml, normalize_string, setup_logger
+from core import (
+    HttpClient,
+    ensure_some_success,
+    load_yaml,
+    normalize_string,
+    setup_logger,
+)
 from pipelines.precos.atacadao.scraper import AtacadaoScraper
 from settings import settings
 
@@ -57,10 +63,12 @@ def search_products(
     scrapers = [AtacadaoScraper(store, extractor) for store in stores]
 
     dt = datetime.now().strftime("%Y-%m-%d")
+    sem_produto = 0
     for scraper in scrapers:
         for keyword in keywords:
             products = scraper.search(keyword)
             if not products:
+                sem_produto += 1
                 continue
 
             df = pd.DataFrame(products)
@@ -71,6 +79,10 @@ def search_products(
             filepath = output_dir / f"{scraper.store_id}_{keyword_clean}_{dt}.csv"
             df.to_csv(filepath, sep=";", index=False)
             logger.info("Saved %d rows to %s", len(df), filepath)
+
+    ensure_some_success(
+        len(scrapers) * len(keywords), sem_produto, "busca(s) por keyword", log=logger
+    )
 
 
 if __name__ == "__main__":
