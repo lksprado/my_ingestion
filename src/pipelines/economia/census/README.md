@@ -36,9 +36,10 @@ uv run python -m pipelines.economia.census.census_etl cbp nes --steps transform,
 
 ## Como ler os dados
 
-- **Zero pode ser sigilo.** A API grava `0` quando suprime um valor e marca a coluna `<medida>_f`
-  (`D` = sigiloso; letras minúsculas em `emp_f` = faixa de emprego). Trate como nulo o que tem
-  marca. Na `bfs_mensal` a marca (`D`, `S`) vem no próprio `valor`.
+- **Zero pode ser sigilo.** A API grava `0` quando retém um valor e marca a coluna `<medida>_f`:
+  `D`, `S`, `N` e `X` são valores retidos ou indisponíveis, e letras de `a` a `m` em `emp_f` são a
+  faixa de emprego do valor retido. Trate esses como nulos. `r` (revisado) e `G`, `H`, `J` (ruído)
+  acompanham valores válidos. Na `bfs_mensal` a marca vem no próprio `valor`.
 - **Não some as fontes.** `cbp` conta estabelecimentos, `bds` conta firmas e `nes` conta negócios sem
   funcionários.
 - **`faixa_tamanho = '001'` é o total.** Toda consulta a `cbp` e `bds` filtra o total ou as faixas.
