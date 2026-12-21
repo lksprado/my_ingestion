@@ -55,4 +55,5 @@ martelar o site.
 - Página sem nenhum produto conta como falha e não grava JSON. O extract falha se a
   home vier vazia ou se nenhuma página de categoria trouxer produto.
 - Se o site mudar o HTML, os seletores a ajustar estão em
-  `parse_products_page` (`div.item-product`, `.name a.product-name`, etc.).
+  `parse_products_page` (`PRODUCT_CARD`, `.t7-nf-title`, `.t7-nf-px-new`, etc.) e os
+  containers em `parse_home_sales` e `parse_content_pages`.

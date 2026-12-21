@@ -31,6 +31,8 @@ from core import (
 logger = logging.getLogger(__name__)
 CONFIG_FILE = Path(__file__).parent / "vide_editorial_config.yml"
 BASE_URL = "https://videeditorial.com.br/"
+# Card de produto do tema t7; o "ver mais" no fim das prateleiras não é produto.
+PRODUCT_CARD = "div.t7-nf-card:not(.t7-nf-ver-mais)"
 
 
 def get_last_page_number(response: str) -> int:
@@ -77,7 +79,7 @@ def parse_products_page(
     # Categoria (só para páginas de categoria)
     category_name = None
     if has_category:
-        category_tag = soup.select_one("#column-right .back-category a")
+        category_tag = soup.select_one("div.page-title h1")
         category_name = category_tag.get_text(strip=True) if category_tag else None
 
     container = soup.select_one(container_selector)
@@ -85,20 +87,16 @@ def parse_products_page(
         logger.warning(f"Container {container_selector} not found")
         return []
 
-    for li in container.select(item_selector):
-        item = li.select_one("div.item-product")
-        if not item:
-            continue
-
+    for item in container.select(item_selector):
         # Nome + URL
-        name_tag = item.select_one(".name a.product-name")
+        name_tag = item.select_one(".t7-nf-title")
         name = name_tag.get_text(strip=True) if name_tag else None
 
-        raw_url = name_tag["href"] if name_tag and name_tag.has_attr("href") else None
-        url = urljoin(BASE_URL, raw_url) if raw_url else None
+        link_tag = item.select_one("a.t7-nf-title-link[href]")
+        url = urljoin(BASE_URL, link_tag["href"]) if link_tag else None
 
         # Autor
-        author_tag = item.select_one("p.author a")
+        author_tag = item.select_one(".t7-nf-auth a")
         author_name = author_tag.get_text(strip=True) if author_tag else None
 
         author_id = None
@@ -106,18 +104,24 @@ def parse_products_page(
             author_id = author_tag["href"].split("author_id=")[-1]
 
         # Preços
-        old_tag = item.select_one(".price .price-old")
-        new_tag = item.select_one(".price .price-new")
+        old_tag = item.select_one(".t7-nf-px-old")
+        new_tag = item.select_one(".t7-nf-px-new")
 
         price_old = old_tag.get_text(strip=True) if old_tag else None
         price_new = new_tag.get_text(strip=True) if new_tag else None
 
-        # Desconto
-        discount_tag = item.select_one(".flag-discount")
-        discount = discount_tag.get_text(strip=True) if discount_tag else None
+        # Desconto: o selo da capa com percentual (ex.: "-46%")
+        discount = next(
+            (
+                text
+                for tag in item.select(".t7-nf-badge-stack .t7-nf-badge")
+                if "%" in (text := tag.get_text(strip=True))
+            ),
+            None,
+        )
 
         # Flags
-        is_new = bool(item.select_one(".flag.novidade"))
+        is_new = bool(item.select_one(".t7-nf-badge-novidade"))
 
         date_scrap = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
@@ -147,8 +151,8 @@ def parse_home_sales(response) -> list:
     """Parsea a lista de livros da home page"""
     return parse_products_page(
         response,
-        container_selector="div.box.product_featured",
-        item_selector="li.product",
+        container_selector="#t7-shelf-featured",
+        item_selector=PRODUCT_CARD,
         source="home_featured",
         has_category=False,
     )
@@ -158,8 +162,8 @@ def parse_content_pages(response) -> list:
     """Parsea a lista de livros de categoria"""
     return parse_products_page(
         response,
-        container_selector="div.product-list",
-        item_selector="div.product",
+        container_selector="div.t7-category-grid",
+        item_selector=PRODUCT_CARD,
         source="category_page",
         has_category=True,
     )
