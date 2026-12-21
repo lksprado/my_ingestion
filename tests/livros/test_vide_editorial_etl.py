@@ -7,13 +7,37 @@ from core import PipelineConfig
 from pipelines.livros.vide_editorial import vide_editorial_etl as vide
 
 SEM_PRODUTOS = "<html><body><div class='layout-novo'></div></body></html>"
-COM_PRODUTO = """
-<div class="product-list"><div class="product"><div class="item-product">
-  <p class="name"><a class="product-name" href="/livro-a">Livro A</a></p>
-  <p class="author"><a href="/autor?author_id=714">Autor A</a></p>
-  <p class="price"><span class="price-old">R$ 100,00</span>
-  <span class="price-new">80,00</span></p>
-</div></div></div>
+CARD = """
+<div class="t7-nf-card">
+  <div class="t7-nf-cover"><div class="t7-nf-badge-stack">
+    <div class="t7-nf-badge super">-20%</div>
+  </div></div>
+  <div class="t7-nf-body">
+    <div class="t7-nf-badges-row">{novidade}</div>
+    <div class="t7-nf-auth">
+      <a href="/index.php?route=product/author&amp;author_id=714">Autor A</a>
+    </div>
+    <a class="t7-nf-title-link" href="livro-a">
+      <div class="t7-nf-title">Livro A</div>
+    </a>
+    <div class="t7-nf-px">
+      <span class="t7-nf-px-old">R$ 100,00</span>
+      <span class="t7-nf-px-new">R$ 80,00</span>
+    </div>
+  </div>
+</div>
+"""
+NOVIDADE = '<span class="t7-nf-badge-novidade">Novidade</span>'
+VER_MAIS = '<div class="t7-nf-card t7-nf-ver-mais"><a href="/mais">Ver mais</a></div>'
+HOME = f"""
+<div class="t7-shelf" id="t7-shelf-featured">{CARD.format(novidade="")}{VER_MAIS}</div>
+<div class="t7-shelf" id="t7-shelf-w172">{CARD.format(novidade="")}</div>
+"""
+COM_PRODUTO = f"""
+<div class="page-title"><h1>Filosofia</h1></div>
+<div class="row t7-category-grid">
+  <div class="col">{CARD.format(novidade=NOVIDADE)}</div>
+</div>
 """
 
 
@@ -92,6 +116,31 @@ def test_transform_categorias_junta_as_datas_e_ignora_arquivo_vazio(tmp_path):
     assert df["author_id"].tolist() == ["0714", "0714"]
     assert df["price_new"].tolist() == ["187,07", "187,07"]
     assert df["price_old"].isna().all()
+
+
+def test_parse_home_sales_le_so_a_prateleira_de_destaques():
+    (produto,) = vide.parse_home_sales(HOME)
+
+    assert {k: v for k, v in produto.items() if k != "created_at"} == {
+        "name": "Livro A",
+        "url": "https://videeditorial.com.br/livro-a",
+        "author_name": "Autor A",
+        "author_id": "714",
+        "price_old": "R$ 100,00",
+        "price_new": "R$ 80,00",
+        "discount": "-20%",
+        "is_new": False,
+        "source": "home_featured",
+    }
+
+
+def test_parse_content_pages_le_categoria_e_novidade():
+    (produto,) = vide.parse_content_pages(COM_PRODUTO)
+
+    assert produto["category"] == "Filosofia"
+    assert produto["is_new"] is True
+    assert produto["source"] == "category_page"
+    assert produto["price_new"] == "R$ 80,00"
 
 
 def test_extract_destaques_falha_sem_produto(tmp_path, monkeypatch):
